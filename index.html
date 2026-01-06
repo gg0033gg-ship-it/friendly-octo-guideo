@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>日本代購報價單</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f3f4f6; -webkit-print-color-adjust: exact; }
+        .input-group label { display: block; font-size: 0.75rem; font-weight: 700; color: #4b5563; margin-bottom: 2px; }
+        .input-group input { width: 100%; padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.9rem; }
+        .input-group input:focus { border-color: #3b82f6; outline: none; ring: 2px; }
+        .card { background: white; border-radius: 8px; padding: 16px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); margin-bottom: 16px; }
+        .jpy-tag { color: #dc2626; font-size: 0.7rem; font-weight: bold; background: #fee2e2; padding: 1px 4px; border-radius: 4px; margin-left: 4px; }
+        .twd-tag { color: #059669; font-size: 0.7rem; font-weight: bold; background: #d1fae5; padding: 1px 4px; border-radius: 4px; margin-left: 4px; }
+        
+        table { width: 100%; border-collapse: separate; border-spacing: 0; }
+        th { font-size: 0.75rem; color: #4b5563; padding: 10px 6px; text-align: right; background: #f3f4f6; white-space: nowrap; border-bottom: 2px solid #e5e7eb; }
+        th:first-child { text-align: left; border-top-left-radius: 8px; }
+        th:last-child { border-top-right-radius: 8px; }
+        td { padding: 10px 6px; border-bottom: 1px solid #e5e7eb; font-size: 0.85rem; text-align: right; vertical-align: middle; }
+        td:first-child { text-align: left; }
+        
+        .col-highlight { background-color: #eff6ff; font-weight: bold; color: #1e40af; }
+        .cost-breakdown { font-size: 0.75rem; color: #6b7280; }
+        .total-row { background-color: #1f2937; color: white; border-radius: 8px; padding: 20px; }
+        #shareModeBar { display: none; background: #dbeafe; border: 1px solid #3b82f6; color: #1e40af; padding: 10px; border-radius: 8px; margin-bottom: 16px; text-align: center; font-size: 0.9rem; }
+
+        /* --- 🖨️ PDF 列印專用樣式 (Print CSS) --- */
+        @media print {
+            .no-print { display: none !important; } /* 隱藏所有標記為 no-print 的元素 */
+            body { background-color: white; padding: 0; }
+            .card { box-shadow: none; border: 1px solid #ccc; margin-bottom: 10px; break-inside: avoid; }
+            .total-row { background-color: #f3f4f6; color: black; border: 2px solid #000; break-inside: avoid; } /* 列印時總計區改為黑字白底 */
+            .total-row .text-gray-400 { color: #555; }
+            .total-row .text-white { color: black; }
+            .total-row .text-yellow-400 { color: #000; text-decoration: underline; }
+            input { border: none; background: transparent; padding: 0; font-weight: bold; } /* 輸入框去框線 */
+            .input-group label { color: #000; }
+            /* 強制展開表格，避免被切斷 */
+            .overflow-x-auto { overflow: visible !important; }
+            /* 隱藏捲軸 */
+            ::-webkit-scrollbar { display: none; }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-6 max-w-7xl mx-auto">
+
+    <div id="shareModeBar" class="no-print">
+        👀 您正在檢視別人分享的報價單。
+        <button onclick="exitShareMode()" class="ml-2 underline font-bold cursor-pointer">切換回我的紀錄</button>
+    </div>
+
+    <div class="hidden print:block mb-4 text-center">
+        <h1 class="text-2xl font-bold">🇯🇵 日本代購報價單</h1>
+        <p class="text-sm text-gray-500">列印日期：<span id="printDate"></span></p>
+    </div>
+
+    <div class="flex flex-col lg:flex-row gap-6">
+        
+        <div class="w-full lg:w-1/4 space-y-4">
+            <h1 class="text-xl font-bold text-gray-800 flex items-center justify-between no-print">
+                <span>⚙️ 參數設定</span>
+                <button onclick="clearAll()" class="text-xs bg-red-100 text-red-600 px-2 py-1 rounded hover:bg-red-200">重置</button>
+            </h1>
+
+            <div class="card border-l-4 border-blue-500">
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="input-group">
+                        <label>匯率 (JPY→TWD)</label>
+                        <input type="number" id="exchangeRate" step="0.001" value="0.22" oninput="recalc()">
+                    </div>
+                    <div class="input-group">
+                        <label>國際運費 (NT$/kg)</label>
+                        <input type="number" id="intlRate" value="250" oninput="recalc()">
+                    </div>
+                </div>
+            </div>
+
+            <div class="card border-l-4 border-orange-500">
+                <h3 class="font-bold text-gray-700 mb-2 text-sm">整單共用費用 (自動攤提)</h3>
+                <div class="space-y-3">
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="input-group">
+                            <label>🇯🇵 當地運費 <span class="jpy-tag no-print">JPY</span></label>
+                            <input type="number" id="sharedLocalShipJpy" placeholder="550" oninput="recalc()">
+                        </div>
+                        <div class="input-group">
+                            <label>🇯🇵 海外手續費 <span class="jpy-tag no-print">JPY</span></label>
+                            <input type="number" id="sharedFeeJpy" placeholder="0" oninput="recalc()">
+                        </div>
+                    </div>
+                    <div class="input-group">
+                        <label>🇹🇼 台灣國內運費 <span class="twd-tag no-print">TWD</span></label>
+                        <input type="number" id="sharedDomesticTwd" placeholder="60" oninput="recalc()">
+                    </div>
+                    <div class="input-group">
+                        <label>其他折抵/稅金 <span class="twd-tag no-print">TWD</span></label>
+                        <input type="number" id="sharedMiscTwd" placeholder="0" oninput="recalc()">
+                    </div>
+                </div>
+            </div>
+
+            <div class="total-row shadow-lg sticky top-4">
+                <div class="flex justify-between items-center mb-4">
+                    <span class="text-gray-400 text-sm">目前商品數</span>
+                    <span class="font-bold text-white bg-gray-600 px-2 rounded" id="totalCount">0</span>
+                </div>
+                <div class="flex justify-between items-end">
+                    <span class="font-bold">整單總成本</span>
+                    <span class="text-3xl font-bold text-yellow-400" id="grandTotal">NT$ 0</span>
+                </div>
+                
+                <div class="no-print space-y-2 mt-4">
+                    <button onclick="printPdf()" class="w-full bg-gray-700 hover:bg-gray-900 text-white font-bold py-2 rounded transition flex justify-center items-center gap-2">
+                        📄 匯出成 PDF
+                    </button>
+                    <button onclick="generateShareLink()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 rounded transition flex justify-center items-center gap-2">
+                        🔗 複製分享網址
+                    </button>
+                    <p class="text-[10px] text-gray-400 text-center">將網址傳給朋友，或匯出PDF傳送檔案</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="w-full lg:w-3/4 flex flex-col h-full">
+            <div class="card bg-gray-50 border border-gray-200 mb-4 no-print">
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
+                    <div class="md:col-span-4 input-group">
+                        <label>商品名稱</label>
+                        <input type="text" id="inName" placeholder="品名">
+                    </div>
+                    <div class="md:col-span-2 input-group">
+                        <label>價格 (JPY)</label>
+                        <input type="number" id="inPrice" placeholder="¥">
+                    </div>
+                    <div class="md:col-span-2 input-group">
+                        <label>重量 (kg)</label>
+                        <input type="number" id="inWeight" step="0.01" placeholder="kg">
+                    </div>
+                    <div class="md:col-span-3 input-group">
+                        <label>連結 (選填)</label>
+                        <input type="text" id="inLink" placeholder="URL">
+                    </div>
+                    <div class="md:col-span-1">
+                        <button onclick="addItem()" class="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700 font-bold text-lg leading-none" style="height: 36px;">+</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-lg shadow overflow-x-auto flex-grow">
+                <table class="w-full">
+                    <thead>
+                        <tr>
+                            <th class="pl-4">商品名稱</th>
+                            <th class="w-20">日幣原價</th>
+                            <th class="w-24 text-blue-600">折合台幣</th>
+                            <th class="w-20 bg-orange-50 text-orange-800" title="日本運費 ÷ 商品數">🇯🇵運費(攤)</th>
+                            <th class="w-20 bg-orange-50 text-orange-800" title="手續費 ÷ 商品數">手續費(攤)</th>
+                            <th class="w-20 bg-green-50 text-green-800" title="台灣運費 ÷ 商品數">🇹🇼運費(攤)</th>
+                            <th class="w-20 text-gray-500">國際運費</th>
+                            <th class="w-28 bg-blue-50 text-blue-800 border-l-2 border-blue-200">單項總成本</th>
+                            <th class="w-10 no-print"></th> </tr>
+                    </thead>
+                    <tbody id="listBody"></tbody>
+                </table>
+                <div id="emptyMsg" class="text-center text-gray-400 mt-12 mb-12">
+                    <p class="text-2xl mb-2">📦</p>尚未加入商品
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+    let items = [];
+    let isShareMode = false;
+    
+    const settingIds = ['exchangeRate', 'intlRate', 'sharedLocalShipJpy', 'sharedFeeJpy', 'sharedDomesticTwd', 'sharedMiscTwd'];
+
+    window.onload = () => {
+        // 設定當前日期供列印使用
+        const now = new Date();
+        document.getElementById('printDate').innerText = now.getFullYear() + '/' + (now.getMonth()+1) + '/' + now.getDate();
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const encodedData = urlParams.get('data');
+        if (encodedData) {
+            loadFromShareLink(encodedData);
+        } else {
+            loadFromLocalStorage();
+        }
+    };
+
+    function val(id) { return parseFloat(document.getElementById(id).value) || 0; }
+
+    // 列印功能
+    function printPdf() {
+        if(items.length === 0) {
+            alert("沒有商品內容可以列印喔！");
+            return;
+        }
+        window.print();
+    }
+
+    function loadFromLocalStorage() {
+        isShareMode = false;
+        document.getElementById('shareModeBar').style.display = 'none';
+        settingIds.forEach(id => {
+            const saved = localStorage.getItem('detail_' + id);
+            if(saved) document.getElementById(id).value = saved;
+        });
+        const savedItems = localStorage.getItem('detail_items');
+        if(savedItems) items = JSON.parse(savedItems);
+        recalc();
+    }
+
+    function loadFromShareLink(encodedStr) {
+        try {
+            const jsonStr = decodeURIComponent(escape(atob(encodedStr)));
+            const data = JSON.parse(jsonStr);
+            isShareMode = true;
+            document.getElementById('shareModeBar').style.display = 'block';
+            if(data.settings) {
+                settingIds.forEach(id => { if(data.settings[id] !== undefined) document.getElementById(id).value = data.settings[id]; });
+            }
+            if(data.items) { items = data.items; }
+            recalc();
+        } catch (e) {
+            alert("網址資料格式錯誤，將載入您的本地紀錄。");
+            loadFromLocalStorage();
+        }
+    }
+
+    function exitShareMode() {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        loadFromLocalStorage();
+    }
+
+    function addItem() {
+        const name = document.getElementById('inName').value;
+        const price = parseFloat(document.getElementById('inPrice').value);
+        const weight = parseFloat(document.getElementById('inWeight').value);
+        const link = document.getElementById('inLink').value;
+        if(!name || isNaN(price) || isNaN(weight)) { alert("請填寫完整的名稱、價格與重量"); return; }
+        items.push({ name, price, weight, link });
+        
+        document.getElementById('inName').value = '';
+        document.getElementById('inPrice').value = '';
+        document.getElementById('inWeight').value = '';
+        document.getElementById('inLink').value = '';
+        document.getElementById('inName').focus();
+        recalc();
+    }
+
+    function delItem(idx) {
+        items.splice(idx, 1);
+        recalc();
+    }
+
+    function clearAll() {
+        if(confirm("確定重置所有內容？")) {
+            items = [];
+            settingIds.forEach(id => { if(id !== 'exchangeRate' && id !== 'intlRate') document.getElementById(id).value = ''; });
+            recalc();
+        }
+    }
+
+    function recalc() {
+        if (!isShareMode) {
+            settingIds.forEach(id => localStorage.setItem('detail_' + id, document.getElementById(id).value));
+            localStorage.setItem('detail_items', JSON.stringify(items));
+        }
+        const rate = val('exchangeRate');
+        const intlRate = val('intlRate');
+        const count = items.length;
+        const totalJpShipJpy = val('sharedLocalShipJpy');
+        const totalFeeJpy = val('sharedFeeJpy');
+        const totalDomesticTwd = val('sharedDomesticTwd');
+        const totalMiscTwd = val('sharedMiscTwd');
+        
+        const avgJpShipTwd = count > 0 ? (totalJpShipJpy * rate) / count : 0;
+        const avgFeeTwd = count > 0 ? (totalFeeJpy * rate) / count : 0;
+        const avgDomesticTwd = count > 0 ? totalDomesticTwd / count : 0;
+        const avgMiscTwd = count > 0 ? totalMiscTwd / count : 0;
+
+        const tbody = document.getElementById('listBody');
+        tbody.innerHTML = '';
+        let grandTotal = 0;
+
+        items.forEach((item, idx) => {
+            const baseTwd = Math.round(item.price * rate);
+            const itemIntlShipTwd = Math.round(item.weight * intlRate);
+            const totalItemCost = Math.round(baseTwd + itemIntlShipTwd + avgJpShipTwd + avgFeeTwd + avgDomesticTwd + avgMiscTwd);
+            grandTotal += totalItemCost;
+
+            tbody.innerHTML += `
+                <tr class="hover:bg-gray-50">
+                    <td class="pl-4">
+                        <div class="font-bold text-gray-800">${item.name}</div>
+                        ${item.link ? `<a href="${item.link}" target="_blank" class="text-xs text-blue-400 hover:text-blue-600 no-print">連結</a>` : ''}
+                    </td>
+                    <td class="text-gray-500">¥${item.price.toLocaleString()}</td>
+                    <td class="text-blue-600 font-medium">$${baseTwd.toLocaleString()}</td>
+                    <td class="bg-orange-50 text-orange-800 cost-breakdown">$${Math.round(avgJpShipTwd)}</td>
+                    <td class="bg-orange-50 text-orange-800 cost-breakdown">$${Math.round(avgFeeTwd)}</td>
+                    <td class="bg-green-50 text-green-800 cost-breakdown">$${Math.round(avgDomesticTwd)}</td>
+                    <td class="text-gray-500 cost-breakdown">
+                        <div>$${itemIntlShipTwd}</div>
+                        <div class="text-[10px]">(${item.weight}kg)</div>
+                    </td>
+                    <td class="col-highlight border-l-2 border-blue-200 text-lg">$${totalItemCost.toLocaleString()}</td>
+                    <td class="no-print"><button onclick="delItem(${idx})" class="text-red-400 hover:text-red-600 font-bold px-2">×</button></td>
+                </tr>
+            `;
+        });
+
+        document.getElementById('totalCount').innerText = count;
+        document.getElementById('grandTotal').innerText = "NT$ " + grandTotal.toLocaleString();
+        document.getElementById('emptyMsg').style.display = count ? 'none' : 'block';
+    }
+
+    function generateShareLink() {
+        if(items.length === 0 && val('sharedDomesticTwd') === 0) { alert("目前沒有資料可以分享喔！"); return; }
+        const currentData = { settings: {}, items: items };
+        settingIds.forEach(id => currentData.settings[id] = document.getElementById(id).value);
+        const jsonStr = JSON.stringify(currentData);
+        const encoded = btoa(unescape(encodeURIComponent(jsonStr)));
+        const baseUrl = window.location.href.split('?')[0];
+        const shareUrl = `${baseUrl}?data=${encoded}`;
+        navigator.clipboard.writeText(shareUrl).then(() => { alert("✅ 連結已複製！"); }).catch(err => { prompt("複製失敗，請手動複製：", shareUrl); });
+    }
+</script>
+
+</body>
+</html>
